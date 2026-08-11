@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Cache-Control" content="no-store" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src https://rdoflufjrbiuznxkghwa.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+    />
+    <title>QMS Electronic Signature</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b0d12; color: #f8fafc; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+      main { width: min(620px, 100%); background: #17191f; border: 1px solid #343741; border-radius: 16px; padding: 28px; box-shadow: 0 24px 70px #0009; }
+      h1 { margin: 0 0 8px; font-size: 23px; }
+      .sub, .notice { color: #a4adbd; font-size: 13px; line-height: 1.5; }
+      .record { margin: 20px 0; padding: 16px; border-radius: 10px; background: #22252c; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+      .label { color: #9aa4b5; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+      .meaning { margin: 16px 0; padding: 13px; border: 1px solid #2457c5; border-radius: 9px; background: #101d3c; }
+      label { display: block; margin: 15px 0 7px; font-size: 13px; font-weight: 650; }
+      input[type=password] { width: 100%; padding: 12px; border: 1px solid #555b68; border-radius: 8px; background: #0f1116; color: white; font: inherit; }
+      .check { display: flex; gap: 9px; align-items: flex-start; font-weight: 450; line-height: 1.4; }
+      button { width: 100%; margin-top: 18px; padding: 12px; border: 0; border-radius: 8px; background: #2563eb; color: white; font-weight: 750; cursor: pointer; }
+      button:disabled { opacity: .55; cursor: wait; }
+      .message { margin: 16px 0 0; padding: 12px; border-radius: 8px; display: none; }
+      .error { display: block; background: #450a0a; border: 1px solid #991b1b; color: #fecaca; }
+      .success { display: block; background: #052e16; border: 1px solid #15803d; color: #bbf7d0; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Controlled Electronic Signature</h1>
+      <div class="sub">21 CFR Part 11 · fresh Supabase authentication · one-time signing session</div>
+      <div id="loading" class="record">Validating the controlled signing session…</div>
+      <section id="content" hidden>
+        <div class="record"><div class="grid">
+          <div><div class="label">Document</div><strong id="documentNumber"></strong></div>
+          <div><div class="label">Version</div><strong id="documentVersion"></strong></div>
+          <div><div class="label">Title</div><span id="documentTitle"></span></div>
+          <div><div class="label">Decision</div><span id="decision"></span></div>
+        </div></div>
+        <div class="meaning"><div class="label">Signature meaning</div><span id="attestation"></span></div>
+        <div class="record"><div class="label">Regulated signing identity</div><strong id="email"></strong></div>
+        <form id="signForm">
+          <label for="password">Supabase account password</label>
+          <input id="password" type="password" autocomplete="current-password" required />
+          <label class="check"><input id="confirmed" type="checkbox" required />
+            <span>I reviewed the exact record, decision, rationale, and signature meaning shown above.</span>
+          </label>
+          <button id="submit" type="submit">Reauthenticate and apply signature</button>
+        </form>
+        <div id="message" class="message" role="alert" aria-live="polite"></div>
+        <p class="notice">Your password is sent directly to Supabase for this one authentication check. It is not sent to Retool and is not stored in the QMS record.</p>
+      </section>
+    </main>
+    <script>
+      (() => {
+        'use strict';
+        const endpoint = 'https://rdoflufjrbiuznxkghwa.supabase.co/functions/v1/document-signature-portal';
+        const params = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
+        const token = params.get('token') || '';
+        history.replaceState(null, '', location.pathname);
+        const byId = (id) => document.getElementById(id);
+        const showMessage = (text, kind) => { const el = byId('message'); el.textContent = text; el.className = `message ${kind}`; };
+        const call = async (action, extra = {}) => {
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            cache: 'no-store',
+            credentials: 'omit',
+            body: JSON.stringify({ action, token, ...extra }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || 'The controlled signing request failed.');
+          return payload;
+        };
+        async function start() {
+          if (!token) throw new Error('This signing link is incomplete. Return to the QMS and create a new signing session.');
+          const session = await call('inspect');
+          byId('documentNumber').textContent = session.document_number;
+          byId('documentVersion').textContent = session.document_version;
+          byId('documentTitle').textContent = session.document_title;
+          byId('decision').textContent = session.decision;
+          byId('attestation').textContent = session.attestation;
+          byId('email').textContent = session.signing_email;
+          byId('loading').hidden = true;
+          byId('content').hidden = false;
+          byId('password').focus();
+        }
+        byId('signForm').addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const password = byId('password').value;
+          if (!byId('confirmed').checked || !password) return;
+          byId('submit').disabled = true;
+          showMessage('Applying the controlled signature…', '');
+          try {
+            await call('sign', { password, confirmed: true });
+            byId('password').value = '';
+            byId('signForm').hidden = true;
+            showMessage('Signature recorded. You may close this page and return to the QMS.', 'success');
+            try { window.opener?.postMessage({ type: 'QMS_SIGNATURE_COMPLETE' }, 'https://odonnell.retool.com'); } catch (_) {}
+          } catch (error) {
+            byId('password').value = '';
+            showMessage(error.message, 'error');
+            byId('submit').disabled = false;
+            byId('password').focus();
+          }
+        });
+        start().catch((error) => { byId('loading').textContent = error.message; byId('loading').className = 'message error'; });
+      })();
+    </script>
+  </body>
+</html>
